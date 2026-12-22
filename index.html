@@ -557,6 +557,9 @@
   }
   .dosto-btn[aria-pressed="true"] { background: #34c759; color: #fff; }
   .trip.mini .dosto-line { display: none; }
+  .wr-link { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .dosto-guess { color: #1f9d48; }
+  [data-theme="dark"] .dosto-guess { color: #4cd964; }
   .occ { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--label-2); line-height: 1.35; }
   .occ b { color: var(--label); }
   .occ small { color: var(--label-3); }
@@ -1337,7 +1340,7 @@
         <button class="step-mini press" id="trBufPlus" aria-label="5 Minuten mehr">+</button></div>
       </div>
       <div class="row">
-        <label class="row-label" for="trDosto">Nur Doppelstock-RE 50<small id="trDostoSub">Züge, die du als Doppelstock markiert hast</small></label>
+        <label class="row-label" for="trDosto">Nur Doppelstock-RE 50<small id="trDostoSub"></small></label>
         <label class="switch"><input type="checkbox" id="trDosto" role="switch"><span></span></label>
       </div>
       <div class="ed-actions"><button class="btn primary press" id="trGo">Verbindungen suchen</button></div>
@@ -3447,7 +3450,7 @@
       + '<div class="trip-legs" hidden>' + legsHtml(x) + '</div>';
     const toggle = () => { const lg = el.querySelector('.trip-legs'); lg.hidden = !lg.hidden; el.classList.toggle('open', !lg.hidden); el.setAttribute('aria-expanded', !lg.hidden); };
     el.addEventListener('click', (e) => {
-      if (e.target.closest('.pin, .price-btn, .relax-btn, .dosto-btn')) return;   // eigene Knöpfe/Links
+      if (e.target.closest('.pin, .price-btn, .relax-btn, .dosto-btn, .wr-link')) return;   // eigene Knöpfe/Links
       if (e.target.closest('.map-btn')) { openMap(x); return; }
       toggle();
     });
@@ -4618,23 +4621,42 @@
       + '<span>Auslastung ' + esc(m.line || 'Regionalzug') + ': <b>' + o[0] + '</b> · ' + o[1] + ' <small>(Schätzung)</small></span></div>';
   }
 
-  // ----- Doppelstock-RE 50: von Hand markiert (die Fahrplandaten enthalten keinen Fahrzeugtyp) -----
-  // Zugnummern bleiben im Fahrplanjahr gleich – einmal markiert, gilt es für jeden Tag.
+  // ----- Doppelstock-RE 50 -----
+  // Die Fahrplandaten enthalten keinen Fahrzeugtyp. Ob ein Zug doppelstöckig fährt, zeigt erst die
+  // Wagenreihung auf bahn.de (am Reisetag). Markiert wird je Zugnummer und Tag; aus früheren Tagen
+  // ergibt sich eine Vorhersage („bisher 3× Doppelstock“).
   const dostoMarks = store.get('dostoMarks', {});
+  (function migrate() {
+    const cut = Date.now() - 120 * 864e5; let changed = false;
+    Object.keys(dostoMarks).forEach((k) => {
+      const [no, day] = k.split('|');
+      if (!day) { delete dostoMarks[k]; dostoMarks[no + '|' + isoDay(new Date(Date.now() - 864e5))] = true; changed = true; }
+      else if (new Date(day).getTime() < cut) { delete dostoMarks[k]; changed = true; }
+    });
+    if (changed) store.set('dostoMarks', dostoMarks);
+  })();
+  function isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   const dostoNo = (x) => { const m = firstRegio(x); return m && m.no ? m.no : ''; };
-  const isDosto = (x) => !!dostoMarks[dostoNo(x)];
-  const dostoCount = () => Object.keys(dostoMarks).length;
+  const dostoKey = (x) => dostoNo(x) + '|' + isoDay(firstRegio(x).dep);
+  const confirmedDosto = (x) => !!dostoNo(x) && !!dostoMarks[dostoKey(x)];
+  // an wie vielen anderen Tagen war dieser Zug doppelstöckig?
+  const dostoHistory = (x) => { const no = dostoNo(x), k = no && dostoKey(x); return no ? Object.keys(dostoMarks).filter((m) => m.startsWith(no + '|') && m !== k).length : 0; };
+  const isDosto = (x) => confirmedDosto(x) || dostoHistory(x) > 0;
+  const dostoTrains = () => new Set(Object.keys(dostoMarks).map((k) => k.split('|')[0])).size;
   function dostoHtml(x) {
     const m = firstRegio(x), no = dostoNo(x); if (!m || !no) return '';
-    const on = isDosto(x);
-    return '<div class="dosto-line"><span>' + esc(m.line || 'Regionalzug') + ' · Zug ' + esc(no) + '</span>'
-      + '<button class="dosto-btn press" aria-pressed="' + on + '" aria-label="Zug ' + esc(no) + ' als Doppelstock markieren">'
+    const on = confirmedDosto(x), n = dostoHistory(x);
+    const wr = '<a class="wr-link" target="_blank" rel="noopener" href="' + bahnLink(fernStation(m.from), fernStation(m.to), m.dep) + '">Wagenreihung ↗</a>';
+    return '<div class="dosto-line"><span>' + esc(m.line || 'Regionalzug') + ' · Zug ' + esc(no) + ' · ' + wr
+      + (on ? '' : n ? '<br><b class="dosto-guess">wahrscheinlich Doppelstock</b> (bisher ' + n + '×)' : '') + '</span>'
+      + '<button class="dosto-btn press" aria-pressed="' + on + '" aria-label="Zug ' + esc(no) + ' an diesem Tag als Doppelstock markieren">'
       + (on ? 'Doppelstock ✓' : 'Doppelstock?') + '</button></div>';
   }
   function paintDosto() {
     $('#trDosto').checked = !!train.dosto;
-    const n = dostoCount();
-    $('#trDostoSub').textContent = n ? n + (n === 1 ? ' Zug' : ' Züge') + ' als Doppelstock markiert' : 'Noch keine Züge markiert – bei einer Verbindung auf „Doppelstock?“ tippen';
+    const n = dostoTrains();
+    $('#trDostoSub').textContent = n ? 'Bestätigt oder bisher doppelstöckig · ' + n + (n === 1 ? ' Zug' : ' Züge') + ' bekannt'
+      : 'Noch keine Züge markiert – Wagenreihung prüfen und auf „Doppelstock?“ tippen';
   }
   $('#trDosto').addEventListener('change', (e) => { train.dosto = e.target.checked; saveTrain(); paintDosto(); if (trLabels) renderTrainResults(); });
   paintDosto();
@@ -4712,8 +4734,8 @@
     const list = train.dosto ? trShown.filter(isDosto) : trShown;
     if (!list.length) {
       const st = document.createElement('div'); st.className = 'trip-status';
-      st.textContent = dostoCount() ? 'In diesem Zeitraum fährt kein als Doppelstock markierter RE 50 – „↑ Früher“ / „↓ Später“ probieren.'
-        : 'Noch keine Züge als Doppelstock markiert. Schalter aus, dann bei einer Verbindung auf „Doppelstock?“ tippen.';
+      st.textContent = dostoTrains() ? 'In diesem Zeitraum fährt kein (bisher) doppelstöckiger RE 50 – „↑ Früher“ / „↓ Später“ probieren.'
+        : 'Noch keine Züge als Doppelstock markiert. Schalter aus, bei einer Verbindung „Wagenreihung ↗“ prüfen und auf „Doppelstock?“ tippen.';
       tr.res.appendChild(st);
     }
     list.forEach((x, i) => {
@@ -4738,8 +4760,8 @@
       const db = c.querySelector('.dosto-btn');
       if (db) db.addEventListener('click', (e) => {
         e.stopPropagation();
-        const no = dostoNo(x);
-        if (dostoMarks[no]) delete dostoMarks[no]; else dostoMarks[no] = true;
+        const k = dostoKey(x);
+        if (dostoMarks[k]) delete dostoMarks[k]; else dostoMarks[k] = true;
         store.set('dostoMarks', dostoMarks); haptic(8);
         paintDosto(); renderTrainResults();
       });
