@@ -550,6 +550,13 @@
   .relax-btn:disabled { color: var(--label-2); background: var(--fill); }
   .trip.relaxed { box-shadow: inset 4px 0 0 #34c759, var(--shadow); }
   .buf-tag { font-size: .8125rem; font-weight: 600; color: var(--label-2); }
+  .dosto-line { display: flex; align-items: center; justify-content: space-between; gap: .5rem; font-size: .8125rem; color: var(--label-2); }
+  .dosto-btn {
+    flex: none; border: 0; border-radius: 999px; padding: .3125rem .75rem; font-size: .8125rem; font-weight: 600;
+    background: var(--fill); color: var(--accent); transition: background-color .15s, color .15s, transform .1s ease-out;
+  }
+  .dosto-btn[aria-pressed="true"] { background: #34c759; color: #fff; }
+  .trip.mini .dosto-line { display: none; }
   .occ { display: flex; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--label-2); line-height: 1.35; }
   .occ b { color: var(--label); }
   .occ small { color: var(--label-3); }
@@ -1328,6 +1335,10 @@
         <div class="buf"><button class="step-mini press" id="trBufMinus" aria-label="5 Minuten weniger">−</button>
         <input type="number" inputmode="numeric" min="0" max="60" id="trBufMin" aria-label="Minuten vor Abfahrt des RE 50"><span>Min. vorher</span>
         <button class="step-mini press" id="trBufPlus" aria-label="5 Minuten mehr">+</button></div>
+      </div>
+      <div class="row">
+        <label class="row-label" for="trDosto">Nur Doppelstock-RE 50<small id="trDostoSub">Züge, die du als Doppelstock markiert hast</small></label>
+        <label class="switch"><input type="checkbox" id="trDosto" role="switch"><span></span></label>
       </div>
       <div class="ed-actions"><button class="btn primary press" id="trGo">Verbindungen suchen</button></div>
     </div>
@@ -3436,7 +3447,7 @@
       + '<div class="trip-legs" hidden>' + legsHtml(x) + '</div>';
     const toggle = () => { const lg = el.querySelector('.trip-legs'); lg.hidden = !lg.hidden; el.classList.toggle('open', !lg.hidden); el.setAttribute('aria-expanded', !lg.hidden); };
     el.addEventListener('click', (e) => {
-      if (e.target.closest('.pin, .price-btn, .relax-btn')) return;   // eigene Knöpfe/Links
+      if (e.target.closest('.pin, .price-btn, .relax-btn, .dosto-btn')) return;   // eigene Knöpfe/Links
       if (e.target.closest('.map-btn')) { openMap(x); return; }
       toggle();
     });
@@ -4432,6 +4443,7 @@
         from: name(l.from, ''), to: name(l.to, ''),
         dep: new Date(l.startTime), depPlan: new Date(l.scheduledStartTime || l.startTime), arr: new Date(l.endTime),
         platform: trackOf(l.from), arrPlatform: trackOf(l.to), pk: rail ? 'Gleis' : 'Steig',
+        no: /^\d+$/.test(l.tripShortName || '') ? String(Number(l.tripShortName)) : '',
         fromPos: [l.from.lat, l.from.lon], toPos: [l.to.lat, l.to.lon],
         color: l.routeColor && !FERN.includes(l.mode) ? '#' + l.routeColor : '', textColor: l.routeTextColor ? '#' + l.routeTextColor : '',
         fern: FERN.includes(l.mode), dt: walk ? undefined : !FERN.includes(l.mode) && l.mode !== 'COACH',
@@ -4606,6 +4618,27 @@
       + '<span>Auslastung ' + esc(m.line || 'Regionalzug') + ': <b>' + o[0] + '</b> · ' + o[1] + ' <small>(Schätzung)</small></span></div>';
   }
 
+  // ----- Doppelstock-RE 50: von Hand markiert (die Fahrplandaten enthalten keinen Fahrzeugtyp) -----
+  // Zugnummern bleiben im Fahrplanjahr gleich – einmal markiert, gilt es für jeden Tag.
+  const dostoMarks = store.get('dostoMarks', {});
+  const dostoNo = (x) => { const m = firstRegio(x); return m && m.no ? m.no : ''; };
+  const isDosto = (x) => !!dostoMarks[dostoNo(x)];
+  const dostoCount = () => Object.keys(dostoMarks).length;
+  function dostoHtml(x) {
+    const m = firstRegio(x), no = dostoNo(x); if (!m || !no) return '';
+    const on = isDosto(x);
+    return '<div class="dosto-line"><span>' + esc(m.line || 'Regionalzug') + ' · Zug ' + esc(no) + '</span>'
+      + '<button class="dosto-btn press" aria-pressed="' + on + '" aria-label="Zug ' + esc(no) + ' als Doppelstock markieren">'
+      + (on ? 'Doppelstock ✓' : 'Doppelstock?') + '</button></div>';
+  }
+  function paintDosto() {
+    $('#trDosto').checked = !!train.dosto;
+    const n = dostoCount();
+    $('#trDostoSub').textContent = n ? n + (n === 1 ? ' Zug' : ' Züge') + ' als Doppelstock markiert' : 'Noch keine Züge markiert – bei einer Verbindung auf „Doppelstock?“ tippen';
+  }
+  $('#trDosto').addEventListener('change', (e) => { train.dosto = e.target.checked; saveTrain(); paintDosto(); if (trLabels) renderTrainResults(); });
+  paintDosto();
+
   async function trainSearch(cursorDir) {
     const { from, to } = endpoints();
     const params = Object.assign(baseParams(), { numItineraries: '5' });
@@ -4676,15 +4709,22 @@
     tr.res.appendChild(more('prev', '↑ Früher'));
     let focusEl = null;
     const today = new Date().toDateString();
-    trShown.forEach((x, i) => {
-      if (i === 0 || x.dep.toDateString() !== trShown[i - 1].dep.toDateString()) {
+    const list = train.dosto ? trShown.filter(isDosto) : trShown;
+    if (!list.length) {
+      const st = document.createElement('div'); st.className = 'trip-status';
+      st.textContent = dostoCount() ? 'In diesem Zeitraum fährt kein als Doppelstock markierter RE 50 – „↑ Früher“ / „↓ Später“ probieren.'
+        : 'Noch keine Züge als Doppelstock markiert. Schalter aus, dann bei einer Verbindung auf „Doppelstock?“ tippen.';
+      tr.res.appendChild(st);
+    }
+    list.forEach((x, i) => {
+      if (i === 0 || x.dep.toDateString() !== list[i - 1].dep.toDateString()) {
         const dh = document.createElement('div'); dh.className = 'day-head';
         dh.textContent = x.dep.toDateString() === today ? 'Heute' : x.dep.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
         tr.res.appendChild(dh);
       }
       x.extraHtml = (x.relaxed ? '<div class="relaxed-tag">Entspannte Variante · ' + x.relaxed + '</div>' : '')
         + (x.minimized ? '<div class="mini-tag">Ursprüngliche Verbindung · knapper Umstieg – antippen zum Anzeigen</div>' : '')
-        + bufferHtml(x) + occHtml(x) + dticketHtml(x) + relaxHtml(x);
+        + bufferHtml(x) + occHtml(x) + dostoHtml(x) + dticketHtml(x) + relaxHtml(x);
       const c = tripCard(x, x.dep.toDateString() === today, null, null);
       if (x.relaxed) {
         c.classList.add('relaxed');
@@ -4695,6 +4735,14 @@
         c.classList.add('mini');
         c.addEventListener('click', () => { x.minimized = false; c.classList.remove('mini'); });
       }
+      const db = c.querySelector('.dosto-btn');
+      if (db) db.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const no = dostoNo(x);
+        if (dostoMarks[no]) delete dostoMarks[no]; else dostoMarks[no] = true;
+        store.set('dostoMarks', dostoMarks); haptic(8);
+        paintDosto(); renderTrainResults();
+      });
       const rb = c.querySelector('.relax-btn');
       if (rb) rb.addEventListener('click', async (e) => {
         e.stopPropagation();

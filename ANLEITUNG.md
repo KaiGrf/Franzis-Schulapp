@@ -143,6 +143,10 @@ Reiter **Bahn** in der Tab-Leiste:
   **„Entspannter umsteigen – früher los“** gezielt dieselben Linien eine Fahrt früher. Die entspannte
   Variante erscheint groß und aufgeklappt, die ursprüngliche Verbindung wird klein (antippen zeigt sie wieder).
   Ist „Rechtzeitig am Bahnhof“ an, hält auch die entspannte Variante den eingestellten Puffer vor dem RE 50 ein.
+- **Nur Doppelstock-RE 50:** Welcher RE 50 doppelstöckig fährt, steht in keinen offenen Fahrplandaten.
+  Deshalb bei einer Verbindung auf **„Doppelstock?“** tippen, wenn der Zug doppelstöckig war – markiert wird
+  die Zugnummer (z. B. 16508), die im Fahrplanjahr jeden Tag gleich bleibt. Der Schalter zeigt dann nur noch
+  diese Züge.
 - **ICE/IC · nächste 10 Tage** (oben, zum Aufklappen): alle direkten ICE/IC zwischen Dresden Hbf und
   Leipzig Hbf in beide Richtungen. Preise kann die App nicht selbst abfragen (die Bahn bietet dafür keine
   offene Schnittstelle). Deshalb:
@@ -160,7 +164,7 @@ Fahrplandaten: Transitous (freie Fahrplanauskunft).
 
 Nach Änderungen an der App:
 
-1. In `sw.js` die Zeile `const VERSION = 'v23';` hochzählen (`'v24'`, `'v25'`, …).
+1. In `sw.js` die Zeile `const VERSION = 'v24';` hochzählen (`'v25'`, `'v26'`, …).
 2. Die geänderten Dateien erneut hochladen.
 
 Beim nächsten Öffnen zeigt die App **„Neue Version verfügbar – Aktualisieren“**.
